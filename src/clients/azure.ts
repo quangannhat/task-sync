@@ -1,22 +1,47 @@
 import * as AzureDevOps from "azure-devops-node-api";
 import type { IGitApi } from "azure-devops-node-api/GitApi";
-import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterfaces";
+import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterfaces.js";
 import * as Arr from "effect/Array";
-import { Context, Effect, Layer, Schema } from "effect";
-import { AzureConfig } from "../config";
+import { Context, Effect, Layer, Option, Schema, SchemaGetter } from "effect";
+import { AzureConfig } from "../config.ts";
+
+export const AzurePullRequestStatus = Schema.Literals([
+    PullRequestStatus.Active,
+    PullRequestStatus.Abandoned,
+    PullRequestStatus.Completed,
+]).transform(["active", "abandoned", "completed"]);
+export type AzurePullRequestStatus = typeof AzurePullRequestStatus.Type;
+
+const ticketKeyPattern = /\(([A-Z][A-Z0-9]*-\d+)\)\s*$/;
+
+export const ticketKeyFromTitle = (title: string) =>
+    Option.fromUndefinedOr(ticketKeyPattern.exec(title)?.[1]);
 
 export const AzurePullRequest = Schema.Struct({
     id: Schema.Int,
     title: Schema.String,
-    status: Schema.Int,
-});
+    status: AzurePullRequestStatus,
+}).pipe(
+    Schema.decodeTo(
+        Schema.Struct({
+            id: Schema.Int,
+            title: Schema.String,
+            ticketKey: Schema.Option(Schema.String),
+            status: Schema.toType(AzurePullRequestStatus),
+        }),
+        {
+            decode: SchemaGetter.transform((pr) => ({
+                ...pr,
+                ticketKey: ticketKeyFromTitle(pr.title),
+            })),
+            encode: SchemaGetter.transform(({ ticketKey: _, ...pr }) => pr),
+        },
+    ),
+);
 export type AzurePullRequest = typeof AzurePullRequest.Type;
 
 export const groupPRsByStatus = (prs: ReadonlyArray<AzurePullRequest>) =>
-    Arr.groupBy(
-        prs,
-        (pr): string => PullRequestStatus[pr.status] ?? String(pr.status),
-    );
+    Arr.groupBy(prs, (pr) => pr.status);
 
 export class AzureClientError extends Schema.TaggedError<AzureClientError>()(
     "AzureClientError",

@@ -2,7 +2,7 @@ import { createCloudClient } from "jira.js";
 import type { CloudClient } from "jira.js";
 import * as Arr from "effect/Array";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
-import { JiraConfig } from "../config";
+import { JiraConfig } from "../config.ts";
 
 export const JiraTask = Schema.Struct({
     key: Schema.NonEmptyString,

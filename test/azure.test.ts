@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { GitApi } from "azure-devops-node-api/GitApi";
 import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterfaces";
-import { ConfigProvider, Effect, Fiber, Layer } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer, Option } from "effect";
 import { vi } from "vitest";
 
 import {
@@ -9,7 +9,9 @@ import {
     AzureDecodeError,
     createAzureClient,
     groupPRsByStatus,
+    ticketKeyFromTitle,
 } from "../src/clients/azure.ts";
+import type { AzurePullRequest } from "../src/clients/azure.ts";
 
 const testConfigProvider = ConfigProvider.fromEnv({
     env: {
@@ -113,14 +115,15 @@ it.effect("lists PRs of every status authored by the current user", () =>
             .spyOn(gitApi, "getRepository")
             .mockResolvedValue(repo);
         const statuses = [
-            PullRequestStatus.Active,
-            PullRequestStatus.Completed,
-            PullRequestStatus.Abandoned,
-        ];
+            [PullRequestStatus.Active, "active"],
+            [PullRequestStatus.Completed, "completed"],
+            [PullRequestStatus.Abandoned, "abandoned"],
+        ] as const;
+        const statusAt = (index: number) => statuses[index % statuses.length];
         const firstPage = Array.from({ length: 100 }, (_, index) => ({
             pullRequestId: index + 1,
-            title: `PR ${index + 1}`,
-            status: statuses[index % statuses.length],
+            title: `PR ${index + 1} (QA-${index + 1})`,
+            status: statusAt(index)[0],
         }));
         const secondPage = [
             {
@@ -142,14 +145,20 @@ it.effect("lists PRs of every status authored by the current user", () =>
 
         const result = yield* apis.prs();
 
-        assert.deepStrictEqual(
-            result,
-            [...firstPage, ...secondPage].map((pr) => ({
+        assert.deepStrictEqual(result, [
+            ...firstPage.map((pr, index) => ({
                 id: pr.pullRequestId,
                 title: pr.title,
-                status: pr.status,
+                ticketKey: Option.some(`QA-${index + 1}`),
+                status: statusAt(index)[1],
             })),
-        );
+            {
+                id: 101,
+                title: "PR 101",
+                ticketKey: Option.none(),
+                status: "completed",
+            },
+        ]);
         assert.deepStrictEqual(getRepository.mock.calls, [
             ["example-repo", "example-project"],
         ]);
@@ -282,20 +291,84 @@ it.effect("preserves a rejected callback's cause", () =>
     }).pipe(withTestConfig),
 );
 
-it.effect("groups PRs by status name, keeping their order", () =>
+it.effect("rejects an Azure PR with a status outside the known ones", () =>
+    Effect.gen(function* () {
+        const { client, apis } = yield* createAzureClient();
+        const gitApi = new GitApi(client.serverUrl, [client.authHandler]);
+        vi.spyOn(client, "getGitApi").mockResolvedValue(gitApi);
+        vi.spyOn(client, "connect").mockResolvedValue({
+            authenticatedUser: { id: "user-123" },
+        });
+        vi.spyOn(gitApi, "getRepository").mockResolvedValue({
+            id: "repo-123",
+        });
+        vi.spyOn(gitApi, "getPullRequests").mockResolvedValue([
+            {
+                pullRequestId: 1,
+                title: "PR 1",
+                status: PullRequestStatus.NotSet,
+            },
+        ]);
+
+        const error = yield* apis.prs().pipe(Effect.flip);
+        assert.ok(error instanceof AzureDecodeError);
+    }).pipe(withTestConfig),
+);
+
+it.effect("groups PRs by status, keeping their order", () =>
     Effect.sync(() => {
-        const prs = [
-            { id: 1, title: "PR 1", status: PullRequestStatus.Active },
-            { id: 2, title: "PR 2", status: PullRequestStatus.Completed },
-            { id: 3, title: "PR 3", status: PullRequestStatus.Active },
-            { id: 4, title: "PR 4", status: 99 },
+        const prs: Array<AzurePullRequest> = [
+            {
+                id: 1,
+                title: "PR 1",
+                ticketKey: Option.none(),
+                status: "active",
+            },
+            {
+                id: 2,
+                title: "PR 2",
+                ticketKey: Option.none(),
+                status: "completed",
+            },
+            {
+                id: 3,
+                title: "PR 3",
+                ticketKey: Option.none(),
+                status: "active",
+            },
         ];
 
         assert.deepStrictEqual(groupPRsByStatus(prs), {
-            Active: [prs[0], prs[2]],
-            Completed: [prs[1]],
-            "99": [prs[3]],
+            active: [prs[0], prs[2]],
+            completed: [prs[1]],
         });
         assert.deepStrictEqual(groupPRsByStatus([]), {});
+    }),
+);
+
+it.effect("reads the Jira key from the end of a PR title", () =>
+    Effect.sync(() => {
+        assert.deepStrictEqual(
+            ticketKeyFromTitle(
+                "Saving prompt after modifying variables in Built in schedule (QA-12007)",
+            ),
+            Option.some("QA-12007"),
+        );
+        assert.deepStrictEqual(
+            ticketKeyFromTitle("Fix login (ARB2-7)  "),
+            Option.some("ARB2-7"),
+        );
+        assert.deepStrictEqual(
+            ticketKeyFromTitle("Mention (QA-1) mid-title"),
+            Option.none(),
+        );
+        assert.deepStrictEqual(
+            ticketKeyFromTitle("No key here"),
+            Option.none(),
+        );
+        assert.deepStrictEqual(
+            ticketKeyFromTitle("Lowercase (qa-1)"),
+            Option.none(),
+        );
     }),
 );

@@ -94,6 +94,7 @@ const InstructionFromLine = Line.pipe(
     Schema.decodeTo(Instruction, {
         decode: SchemaGetter.transformEffect((line) =>
             parseLine(line).pipe(
+                Effect.tapError(Effect.logError),
                 Effect.mapError(
                     (error) =>
                         new SchemaIssue.InvalidValue({
@@ -125,7 +126,7 @@ export const parseDSL = Effect.fn("parser.parseDSL")(function* (input: string) {
                     : (lines[0]?.number ?? 1);
             return new ParseError({
                 line,
-                message: `Invalid instruction on line ${line}`,
+                message: cause.message,
                 cause,
             });
         }),

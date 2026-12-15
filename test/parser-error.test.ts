@@ -1,0 +1,31 @@
+import { assert, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+
+import { ParseError } from "../src/dsl/grammar.ts";
+import { parseDSL } from "../src/dsl/parser.ts";
+
+it.effect("preserves the specific unknown-command message", () =>
+    Effect.gen(function* () {
+        const error = yield* parseDSL("project mits11\n\nunknown x").pipe(
+            Effect.flip,
+        );
+        assert.ok(error instanceof ParseError);
+        assert.strictEqual(error.line, 3);
+        assert.ok(
+            error.message.includes('Unknown command "unknown" on line 3'),
+        );
+        assert.ok(Schema.isSchemaError(error.cause));
+    }),
+);
+
+it.effect("preserves the specific invalid-arguments message", () =>
+    Effect.gen(function* () {
+        const error = yield* parseDSL(
+            "project mits11\nexpect active -> done,",
+        ).pipe(Effect.flip);
+        assert.ok(error instanceof ParseError);
+        assert.strictEqual(error.line, 2);
+        assert.ok(error.message.includes("Invalid arguments on line 2"));
+        assert.ok(Schema.isSchemaError(error.cause));
+    }),
+);

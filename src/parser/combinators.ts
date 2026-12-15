@@ -1,4 +1,4 @@
-import { Data, Result } from "effect";
+import { Data, Effect, Result } from "effect";
 
 export class ParseError extends Data.TaggedError("ParseError")<{
     readonly offset: number;
@@ -91,3 +91,11 @@ export const gen = <T>(body: () => Generator<Parser<any>, T, any>): Parser<T> =>
 
         return Result.succeed(next.value);
     });
+
+export const run = <T>(
+    parser: Parser<T>,
+    input: string,
+): Effect.Effect<T, ParseError> =>
+    Effect.suspend(() =>
+        Effect.fromResult(parser.run({ input, offset: 0 })),
+    );

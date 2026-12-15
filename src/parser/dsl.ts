@@ -30,7 +30,11 @@ const project = instruction("project", Parser.untilNewLine);
 const status = instruction("status", Parser.untilNewLine);
 const expect = instruction("expect", expectArgs);
 
-const parsers = { project, status, expect };
+const parsers = {
+    project: (input: string) => Parser.run(project, input),
+    status: (input: string) => Parser.run(status, input),
+    expect: (input: string) => Parser.run(expect, input),
+};
 
 const decodeCommand = Schema.decodeUnknownEffect(Command);
 const decodeInstruction = Schema.decodeUnknownEffect(Instruction);
@@ -39,7 +43,7 @@ const parseLine = (input: string) =>
     Effect.gen(function* () {
         const keyword = yield* Parser.run(Parser.untilWhiteSpace, input);
         const command = yield* decodeCommand(keyword);
-        const parsed = yield* Parser.run(parsers[command], input);
+        const parsed = yield* parsers[command](input);
 
         return yield* decodeInstruction(parsed);
     });

@@ -58,3 +58,16 @@ export const Instruction = Schema.Union([
 ]);
 
 export type Instruction = typeof Instruction.Type;
+
+export const Dsl = Schema.Struct({
+    project: Schema.NonEmptyString,
+    status: Schema.Array(Schema.NonEmptyString),
+    expect: Schema.Record(
+        Schema.Union([
+            Schema.toType(AzurePullRequestStatus),
+            Schema.Literal("*"),
+        ]),
+        Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
+    ),
+});
+export type Dsl = typeof Dsl.Type;

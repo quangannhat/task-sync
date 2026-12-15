@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
-import { Command, Instruction, Instructions } from "../src/dsl/grammar.ts";
+import { Command, Dsl, Instruction, Instructions } from "../src/dsl/grammar.ts";
 
 it.effect("accepts only the supported commands", () =>
     Effect.gen(function* () {
@@ -62,5 +62,41 @@ it.effect("rejects an unknown instruction command", () =>
         }).pipe(Effect.flip);
 
         assert.ok(error);
+    }),
+);
+
+it.effect("decodes a single-project DSL with selected expectations", () =>
+    Effect.gen(function* () {
+        const input: Dsl = {
+            project: "mits11",
+            status: ["todo", "done"],
+            expect: {
+                completed: ["done"],
+                "*": ["todo"],
+            },
+        };
+        assert.deepStrictEqual(yield* Schema.decodeEffect(Dsl)(input), input);
+        assert.deepStrictEqual(
+            yield* Schema.decodeEffect(Dsl)({
+                project: "mits11",
+                status: [],
+                expect: {},
+            }),
+            { project: "mits11", status: [], expect: {} },
+        );
+    }),
+);
+
+it.effect("rejects invalid DSL fields", () =>
+    Effect.gen(function* () {
+        const decode = Schema.decodeUnknownEffect(Dsl);
+        for (const input of [
+            { project: "", status: [], expect: {} },
+            { project: "mits11", status: ["todo", ""], expect: {} },
+            { project: "mits11", status: [], expect: { completed: [] } },
+            { project: "mits11", status: [], expect: { completed: undefined } },
+        ]) {
+            yield* decode(input).pipe(Effect.flip);
+        }
     }),
 );

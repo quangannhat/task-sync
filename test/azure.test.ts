@@ -4,7 +4,11 @@ import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterface
 import { ConfigProvider, Effect, Fiber, Layer } from "effect";
 import { vi } from "vitest";
 
-import { AzureClient, createAzureClient } from "../src/clients/azure.ts";
+import {
+    AzureClient,
+    AzureDecodeError,
+    createAzureClient,
+} from "../src/clients/azure.ts";
 
 const testConfigProvider = ConfigProvider.fromEnv({
     env: {
@@ -109,8 +113,16 @@ it.effect("lists all active PRs authored by the current user", () =>
             .mockResolvedValue(repo);
         const firstPage = Array.from({ length: 100 }, (_, index) => ({
             pullRequestId: index + 1,
+            title: `PR ${index + 1}`,
+            status: PullRequestStatus.Active,
         }));
-        const secondPage = [{ pullRequestId: 101 }];
+        const secondPage = [
+            {
+                pullRequestId: 101,
+                title: "PR 101",
+                status: PullRequestStatus.Active,
+            },
+        ];
         const getPullRequests = vi
             .spyOn(gitApi, "getPullRequests")
             .mockResolvedValueOnce(firstPage)
@@ -124,7 +136,14 @@ it.effect("lists all active PRs authored by the current user", () =>
 
         const result = yield* apis.activePRs();
 
-        assert.deepStrictEqual(result, [...firstPage, ...secondPage]);
+        assert.deepStrictEqual(
+            result,
+            [...firstPage, ...secondPage].map((pr) => ({
+                id: pr.pullRequestId,
+                title: pr.title,
+                status: pr.status,
+            })),
+        );
         assert.deepStrictEqual(getRepository.mock.calls, [
             ["example-repo", "example-project"],
         ]);
@@ -147,6 +166,27 @@ it.effect("lists all active PRs authored by the current user", () =>
                 100,
             ],
         ]);
+    }).pipe(withTestConfig),
+);
+
+it.effect("rejects an Azure PR missing required fields", () =>
+    Effect.gen(function* () {
+        const { client, apis } = yield* createAzureClient();
+        const gitApi = new GitApi(client.serverUrl, [client.authHandler]);
+        vi.spyOn(client, "getGitApi").mockResolvedValue(gitApi);
+        vi.spyOn(client, "connect").mockResolvedValue({
+            authenticatedUser: { id: "user-123" },
+        });
+        vi.spyOn(gitApi, "getRepository").mockResolvedValue({
+            id: "repo-123",
+        });
+        vi.spyOn(gitApi, "getPullRequests").mockResolvedValue([
+            { pullRequestId: 1, status: PullRequestStatus.Active },
+        ]);
+
+        const error = yield* apis.activePRs().pipe(Effect.flip);
+        assert.ok(error instanceof AzureDecodeError);
+        assert.ok(error.cause);
     }).pipe(withTestConfig),
 );
 

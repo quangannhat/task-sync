@@ -2,7 +2,11 @@ import { assert, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { vi } from "vitest";
 
-import { JiraClient, createJiraClient } from "../src/clients/jira.ts";
+import {
+    JiraClient,
+    JiraDecodeError,
+    createJiraClient,
+} from "../src/clients/jira.ts";
 
 const testEnv = {
     JIRA_URL: "https://example.atlassian.net",
@@ -132,6 +136,20 @@ it.effect("preserves Jira search failures as JiraClientError", () =>
         const error = yield* jira.apis.tasks().pipe(Effect.flip);
         assert.strictEqual(error._tag, "JiraClientError");
         assert.strictEqual(error.cause, cause);
+    }).pipe(withTestConfig),
+);
+
+it.effect("rejects Jira tasks missing required status data", () =>
+    Effect.gen(function* () {
+        const jira = yield* createJiraClient();
+        vi.spyOn(jira.client.issueSearch, "searchIssues").mockResolvedValue({
+            issues: [{ id: "1", key: "OPS-1" }],
+            isLast: true,
+        });
+
+        const error = yield* jira.apis.tasks().pipe(Effect.flip);
+        assert.ok(error instanceof JiraDecodeError);
+        assert.ok(error.cause);
     }).pipe(withTestConfig),
 );
 

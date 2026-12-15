@@ -1,13 +1,24 @@
 import * as AzureDevOps from "azure-devops-node-api";
 import type { IGitApi } from "azure-devops-node-api/GitApi";
 import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterfaces";
-import type { GitPullRequest } from "azure-devops-node-api/interfaces/GitInterfaces";
 import * as Arr from "effect/Array";
 import { Context, Effect, Layer, Schema } from "effect";
 import { AzureConfig } from "../config";
 
+export const AzurePullRequest = Schema.Struct({
+    id: Schema.Int,
+    title: Schema.String,
+    status: Schema.Int,
+});
+export type AzurePullRequest = typeof AzurePullRequest.Type;
+
 export class AzureClientError extends Schema.TaggedError<AzureClientError>()(
     "AzureClientError",
+    { cause: Schema.Defect() },
+) {}
+
+export class AzureDecodeError extends Schema.TaggedError<AzureDecodeError>()(
+    "AzureDecodeError",
     { cause: Schema.Defect() },
 ) {}
 
@@ -18,8 +29,8 @@ export interface AzureClientService {
     ) => Effect.Effect<A, AzureClientError>;
     readonly apis: {
         readonly activePRs: () => Effect.Effect<
-            Array<GitPullRequest>,
-            AzureClientError
+            Array<AzurePullRequest>,
+            AzureClientError | AzureDecodeError
         >;
     };
 }
@@ -47,6 +58,9 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
     );
 
     const activePRs = Effect.fn("AzureClient.activePRs")(function* () {
+        const decodePRs = Schema.decodeUnknownEffect(
+            Schema.Array(AzurePullRequest),
+        );
         const git = yield* runWithClient((client) => client.getGitApi());
         const [repo, connection] = yield* Effect.all(
             [getRepo(git), runWithClient((client) => client.connect())],
@@ -67,7 +81,7 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
         }
 
         const pageSize = 100;
-        let results = Arr.empty<GitPullRequest>();
+        let results = Arr.empty<AzurePullRequest>();
         for (let skip = 0; ; skip += pageSize) {
             const page = yield* runWithClient(() =>
                 git.getPullRequests(
@@ -79,13 +93,16 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
                     pageSize,
                 ),
             );
-            results = Arr.appendAll(results, page);
-            if (page.length < pageSize) {
-                return results.map((pr) => ({
+            const decoded = yield* decodePRs(
+                page.map((pr) => ({
                     id: pr.pullRequestId,
                     title: pr.title,
                     status: pr.status,
-                }));
+                })),
+            ).pipe(Effect.mapError((cause) => new AzureDecodeError({ cause })));
+            results = Arr.appendAll(results, decoded);
+            if (page.length < pageSize) {
+                return results;
             }
         }
     });

@@ -18,7 +18,9 @@ const program = Effect.gen(function* () {
     Effect.catchTags({
         ConfigError: () => Effect.fail("Config Error"),
         AzureClientError: (cause) => Effect.fail(cause),
+        AzureDecodeError: (cause) => Effect.fail(cause),
         JiraClientError: (cause) => Effect.fail(cause),
+        JiraDecodeError: (cause) => Effect.fail(cause),
     }),
 );
 

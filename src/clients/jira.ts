@@ -4,14 +4,20 @@ import * as Arr from "effect/Array";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { JiraConfig } from "../config";
 
-export interface JiraTask {
-    readonly key: string | undefined;
-    readonly id: string | undefined;
-    readonly status: string | undefined;
-}
+export const JiraTask = Schema.Struct({
+    key: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    status: Schema.NonEmptyString,
+});
+export type JiraTask = typeof JiraTask.Type;
 
 export class JiraClientError extends Schema.TaggedError<JiraClientError>()(
     "JiraClientError",
+    { cause: Schema.Defect() },
+) {}
+
+export class JiraDecodeError extends Schema.TaggedError<JiraDecodeError>()(
+    "JiraDecodeError",
     { cause: Schema.Defect() },
 ) {}
 
@@ -21,7 +27,10 @@ export interface JiraClientService {
         run: (client: CloudClient) => Promise<A>,
     ) => Effect.Effect<A, JiraClientError>;
     readonly apis: {
-        readonly tasks: () => Effect.Effect<Array<JiraTask>, JiraClientError>;
+        readonly tasks: () => Effect.Effect<
+            Array<JiraTask>,
+            JiraClientError | JiraDecodeError
+        >;
     };
 }
 
@@ -48,6 +57,7 @@ export const createJiraClient = Effect.fn("JiraClient.create")(function* () {
     );
 
     const tasks = Effect.fn("JiraClient.tasks")(function* () {
+        const decodeTasks = Schema.decodeUnknownEffect(Schema.Array(JiraTask));
         yield* Effect.annotateCurrentSpan({ projectKey: config.projectKey });
         const jql = `project = ${JSON.stringify(config.projectKey)} AND issuetype = Task ORDER BY key ASC`;
         const pageSize = 100;
@@ -63,14 +73,14 @@ export const createJiraClient = Effect.fn("JiraClient.create")(function* () {
                     nextPageToken,
                 }),
             );
-            results = Arr.appendAll(
-                results,
+            const decoded = yield* decodeTasks(
                 (page.issues ?? []).map((issue) => ({
                     key: issue.key,
                     id: issue.id,
                     status: issue.fields?.status?.name,
                 })),
-            );
+            ).pipe(Effect.mapError((cause) => new JiraDecodeError({ cause })));
+            results = Arr.appendAll(results, decoded);
             if (page.isLast || !page.nextPageToken) {
                 return results;
             }

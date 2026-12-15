@@ -1,4 +1,9 @@
-import { Result } from "effect";
+import { Data, Result } from "effect";
+
+export class ParseError extends Data.TaggedError("ParseError")<{
+    readonly offset: number;
+    readonly message: string;
+}> {}
 
 type ParserState = {
     readonly input: string;
@@ -6,12 +11,12 @@ type ParserState = {
 };
 
 export interface Parser<T> {
-    run(state: ParserState): Result.Result<T, string>;
+    run(state: ParserState): Result.Result<T, ParseError>;
 
     [Symbol.iterator](): Generator<Parser<T>, T, T>;
 }
 
-type Step<T> = (state: ParserState) => Result.Result<T, string>;
+type Step<T> = (state: ParserState) => Result.Result<T, ParseError>;
 
 const makeParser = <T>(step: Step<T>): Parser<T> => {
     const parser: Parser<T> = {
@@ -32,7 +37,12 @@ export const literal = (keyword: string): Parser<string> =>
             return Result.succeed(keyword);
         }
 
-        return Result.fail(`Expected keyword ${keyword}`);
+        return Result.fail(
+            new ParseError({
+                offset: state.offset,
+                message: `Expected keyword ${keyword}`,
+            }),
+        );
     });
 
 export const takeWhile = (

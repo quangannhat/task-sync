@@ -8,6 +8,7 @@ import {
     AzureClient,
     AzureDecodeError,
     createAzureClient,
+    groupPRsByStatus,
 } from "../src/clients/azure.ts";
 
 const testConfigProvider = ConfigProvider.fromEnv({
@@ -45,7 +46,7 @@ it.effect("provides the Azure client through its service tag", () =>
             "https://dev.azure.com/example/",
         );
         assert.strictEqual(typeof azure.use, "function");
-        assert.strictEqual(typeof azure.apis.activePRs, "function");
+        assert.strictEqual(typeof azure.apis.prs, "function");
     }).pipe(
         Effect.provide(
             AzureClient.layer.pipe(
@@ -103,7 +104,7 @@ it.effect("can list repositories through the Git API in one callback", () =>
     }).pipe(withTestConfig),
 );
 
-it.effect("lists all active PRs authored by the current user", () =>
+it.effect("lists PRs of every status authored by the current user", () =>
     Effect.gen(function* () {
         const { client, apis } = yield* createAzureClient();
         const gitApi = new GitApi(client.serverUrl, [client.authHandler]);
@@ -111,16 +112,21 @@ it.effect("lists all active PRs authored by the current user", () =>
         const getRepository = vi
             .spyOn(gitApi, "getRepository")
             .mockResolvedValue(repo);
+        const statuses = [
+            PullRequestStatus.Active,
+            PullRequestStatus.Completed,
+            PullRequestStatus.Abandoned,
+        ];
         const firstPage = Array.from({ length: 100 }, (_, index) => ({
             pullRequestId: index + 1,
             title: `PR ${index + 1}`,
-            status: PullRequestStatus.Active,
+            status: statuses[index % statuses.length],
         }));
         const secondPage = [
             {
                 pullRequestId: 101,
                 title: "PR 101",
-                status: PullRequestStatus.Active,
+                status: PullRequestStatus.Completed,
             },
         ];
         const getPullRequests = vi
@@ -134,7 +140,7 @@ it.effect("lists all active PRs authored by the current user", () =>
             authenticatedUser: { id: "user-123" },
         });
 
-        const result = yield* apis.activePRs();
+        const result = yield* apis.prs();
 
         assert.deepStrictEqual(
             result,
@@ -151,7 +157,7 @@ it.effect("lists all active PRs authored by the current user", () =>
         assert.deepStrictEqual(getPullRequests.mock.calls, [
             [
                 "repo-123",
-                { status: PullRequestStatus.Active, creatorId: "user-123" },
+                { status: PullRequestStatus.All, creatorId: "user-123" },
                 "example-project",
                 undefined,
                 0,
@@ -159,7 +165,7 @@ it.effect("lists all active PRs authored by the current user", () =>
             ],
             [
                 "repo-123",
-                { status: PullRequestStatus.Active, creatorId: "user-123" },
+                { status: PullRequestStatus.All, creatorId: "user-123" },
                 "example-project",
                 undefined,
                 100,
@@ -184,7 +190,7 @@ it.effect("rejects an Azure PR missing required fields", () =>
             { pullRequestId: 1, status: PullRequestStatus.Active },
         ]);
 
-        const error = yield* apis.activePRs().pipe(Effect.flip);
+        const error = yield* apis.prs().pipe(Effect.flip);
         assert.ok(error instanceof AzureDecodeError);
         assert.ok(error.cause);
     }).pipe(withTestConfig),
@@ -214,7 +220,7 @@ it.effect("starts repository and identity lookups concurrently", () =>
         });
         vi.spyOn(gitApi, "getPullRequests").mockResolvedValue([]);
 
-        const fiber = yield* Effect.forkChild(apis.activePRs());
+        const fiber = yield* Effect.forkChild(apis.prs());
         yield* Effect.promise(() =>
             Promise.all([repoStarted.promise, connectionStarted.promise]),
         );
@@ -238,7 +244,7 @@ it.effect("does not query PRs when the authenticated user ID is absent", () =>
         vi.spyOn(client, "getGitApi").mockResolvedValue(gitApi);
         vi.spyOn(client, "connect").mockResolvedValue({});
 
-        const error = yield* apis.activePRs().pipe(Effect.flip);
+        const error = yield* apis.prs().pipe(Effect.flip);
 
         assert.strictEqual(error._tag, "AzureClientError");
         assert.strictEqual(getPullRequests.mock.calls.length, 0);
@@ -256,7 +262,7 @@ it.effect("does not query PRs when the repository ID is absent", () =>
             authenticatedUser: { id: "user-123" },
         });
 
-        const error = yield* apis.activePRs().pipe(Effect.flip);
+        const error = yield* apis.prs().pipe(Effect.flip);
 
         assert.strictEqual(error._tag, "AzureClientError");
         assert.strictEqual(getPullRequests.mock.calls.length, 0);
@@ -274,4 +280,22 @@ it.effect("preserves a rejected callback's cause", () =>
         assert.strictEqual(error._tag, "AzureClientError");
         assert.strictEqual(error.cause, cause);
     }).pipe(withTestConfig),
+);
+
+it.effect("groups PRs by status name, keeping their order", () =>
+    Effect.sync(() => {
+        const prs = [
+            { id: 1, title: "PR 1", status: PullRequestStatus.Active },
+            { id: 2, title: "PR 2", status: PullRequestStatus.Completed },
+            { id: 3, title: "PR 3", status: PullRequestStatus.Active },
+            { id: 4, title: "PR 4", status: 99 },
+        ];
+
+        assert.deepStrictEqual(groupPRsByStatus(prs), {
+            Active: [prs[0], prs[2]],
+            Completed: [prs[1]],
+            "99": [prs[3]],
+        });
+        assert.deepStrictEqual(groupPRsByStatus([]), {});
+    }),
 );

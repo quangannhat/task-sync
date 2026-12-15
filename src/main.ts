@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import { createAzureClient } from "./clients/azure";
-import { createJiraClient } from "./clients/jira";
+import { createAzureClient, groupPRsByStatus } from "./clients/azure";
+import { createJiraClient, groupTasksByStatus } from "./clients/jira";
 
 const program = Effect.gen(function* () {
     const [azure, jira] = yield* Effect.all(
@@ -9,11 +9,11 @@ const program = Effect.gen(function* () {
     );
 
     const [prs, tasks] = yield* Effect.all(
-        [azure.apis.activePRs(), jira.apis.tasks()],
+        [azure.apis.prs(), jira.apis.tasks()],
         { concurrency: 2 },
     );
-    yield* Effect.log("Azure PRs", prs);
-    yield* Effect.log("Jira tasks", tasks);
+    yield* Effect.log("Azure PRs by status", groupPRsByStatus(prs));
+    yield* Effect.log("Jira tasks by status", groupTasksByStatus(tasks));
 }).pipe(
     Effect.catchTags({
         ConfigError: () => Effect.fail("Config Error"),

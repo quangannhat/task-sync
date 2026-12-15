@@ -12,6 +12,12 @@ export const AzurePullRequest = Schema.Struct({
 });
 export type AzurePullRequest = typeof AzurePullRequest.Type;
 
+export const groupPRsByStatus = (prs: ReadonlyArray<AzurePullRequest>) =>
+    Arr.groupBy(
+        prs,
+        (pr): string => PullRequestStatus[pr.status] ?? String(pr.status),
+    );
+
 export class AzureClientError extends Schema.TaggedError<AzureClientError>()(
     "AzureClientError",
     { cause: Schema.Defect() },
@@ -28,7 +34,7 @@ export interface AzureClientService {
         run: (client: AzureDevOps.WebApi) => Promise<A>,
     ) => Effect.Effect<A, AzureClientError>;
     readonly apis: {
-        readonly activePRs: () => Effect.Effect<
+        readonly prs: () => Effect.Effect<
             Array<AzurePullRequest>,
             AzureClientError | AzureDecodeError
         >;
@@ -57,7 +63,7 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
         }),
     );
 
-    const activePRs = Effect.fn("AzureClient.activePRs")(function* () {
+    const prs = Effect.fn("AzureClient.prs")(function* () {
         const decodePRs = Schema.decodeUnknownEffect(
             Schema.Array(AzurePullRequest),
         );
@@ -86,7 +92,7 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
             const page = yield* runWithClient(() =>
                 git.getPullRequests(
                     repoId,
-                    { status: PullRequestStatus.Active, creatorId },
+                    { status: PullRequestStatus.All, creatorId },
                     config.projectName,
                     undefined,
                     skip,
@@ -108,7 +114,7 @@ export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
     });
 
     const apis = {
-        activePRs,
+        prs,
     };
 
     return {

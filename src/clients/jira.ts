@@ -11,6 +11,9 @@ export const JiraTask = Schema.Struct({
 });
 export type JiraTask = typeof JiraTask.Type;
 
+export const groupTasksByStatus = (tasks: ReadonlyArray<JiraTask>) =>
+    Arr.groupBy(tasks, (task) => task.status);
+
 export class JiraClientError extends Schema.TaggedError<JiraClientError>()(
     "JiraClientError",
     { cause: Schema.Defect() },

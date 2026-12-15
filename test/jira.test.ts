@@ -6,6 +6,7 @@ import {
     JiraClient,
     JiraDecodeError,
     createJiraClient,
+    groupTasksByStatus,
 } from "../src/clients/jira.ts";
 
 const testEnv = {
@@ -172,4 +173,20 @@ it.effect("runs a Jira Promise callback lazily and preserves failures", () =>
         assert.strictEqual(error._tag, "JiraClientError");
         assert.strictEqual(error.cause, cause);
     }).pipe(withTestConfig),
+);
+
+it.effect("groups tasks by status, keeping their order", () =>
+    Effect.sync(() => {
+        const tasks = [
+            { key: "OPS-1", id: "1", status: "In Progress" },
+            { key: "OPS-2", id: "2", status: "Done" },
+            { key: "OPS-3", id: "3", status: "In Progress" },
+        ];
+
+        assert.deepStrictEqual(groupTasksByStatus(tasks), {
+            "In Progress": [tasks[0], tasks[2]],
+            Done: [tasks[1]],
+        });
+        assert.deepStrictEqual(groupTasksByStatus([]), {});
+    }),
 );

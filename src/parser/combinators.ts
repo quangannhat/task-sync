@@ -5,7 +5,7 @@ type ParserState = {
     offset: number;
 };
 
-interface Parser<T> {
+export interface Parser<T> {
     run(state: ParserState): Result.Result<T, string>;
 
     [Symbol.iterator](): Generator<Parser<T>, T, T>;

@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
 import { ParseError } from "../src/dsl/grammar.ts";
-import { parseDSL } from "../src/dsl/parser.ts";
+import { parseDSL, parseLine } from "../src/dsl/parser.ts";
 
 it.effect("preserves the specific unknown-command message", () =>
     Effect.gen(function* () {
@@ -38,6 +38,29 @@ it.effect("locates the first failure through nested schema issues", () =>
         assert.ok(error instanceof ParseError);
         assert.strictEqual(error.line, 3);
         assert.ok(error.message.includes('Unknown command "unknown"'));
+        assert.ok(Schema.isSchemaError(error.cause));
+    }),
+);
+
+it.effect("rejects a second expectation arrow", () =>
+    Effect.gen(function* () {
+        for (const text of [
+            "expect active -> done -> x",
+            "expect active -> done, in review -> x",
+        ]) {
+            const error = yield* parseLine({ number: 7, text }).pipe(
+                Effect.flip,
+            );
+            assert.ok(error instanceof ParseError);
+            assert.strictEqual(error.line, 7);
+            assert.ok(Schema.isSchemaError(error.cause));
+        }
+
+        const error = yield* parseDSL(
+            "project mits11\nexpect active -> done -> x",
+        ).pipe(Effect.flip);
+        assert.ok(error instanceof ParseError);
+        assert.strictEqual(error.line, 2);
         assert.ok(Schema.isSchemaError(error.cause));
     }),
 );

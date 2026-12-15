@@ -16,6 +16,12 @@ export type Line = typeof Line.Type;
 export const Command = Schema.Literals(["project", "status", "expect"]);
 export type Command = typeof Command.Type;
 
+const ExpectedStatus = Schema.NonEmptyString.check(
+    Schema.makeFilter((status) => !status.includes("->"), {
+        message: "Expected status cannot contain another ->",
+    }),
+);
+
 export const Instructions = {
     Project: Schema.Struct({
         command: Schema.Literal("project"),
@@ -36,7 +42,7 @@ export const Instructions = {
                 Schema.toType(AzurePullRequestStatus),
                 Schema.Literal("*"),
             ]),
-            expected: Schema.NonEmptyArray(Schema.NonEmptyString),
+            expected: Schema.NonEmptyArray(ExpectedStatus),
         }),
     }),
 };

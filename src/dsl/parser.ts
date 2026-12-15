@@ -136,7 +136,6 @@ const firstIssueIndex = (issue: SchemaIssue.Issue): number | undefined => {
 
 export const parseDSL = Effect.fn("parser.parseDSL")(function* (input: string) {
     const lines = yield* decodeLines(input);
-    yield* Effect.log(lines);
     yield* Effect.annotateCurrentSpan({ lineCount: lines.length });
     return yield* decodeInstructions(lines).pipe(
         Effect.catch((error) => {

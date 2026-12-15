@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Logger, Schema } from "effect";
 
 import { ParseError } from "../src/dsl/grammar.ts";
 import { parseDSL, parseLine } from "../src/dsl/parser.ts";
@@ -62,5 +62,17 @@ it.effect("rejects a second expectation arrow", () =>
         assert.ok(error instanceof ParseError);
         assert.strictEqual(error.line, 2);
         assert.ok(Schema.isSchemaError(error.cause));
+    }),
+);
+
+it.effect("does not log parsed lines", () =>
+    Effect.gen(function* () {
+        let logCount = 0;
+        const logger = Logger.make<unknown, void>(() => {
+            logCount += 1;
+        });
+
+        yield* parseDSL("project mits11").pipe(Effect.withLogger(logger));
+        assert.strictEqual(logCount, 0);
     }),
 );

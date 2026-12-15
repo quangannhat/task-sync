@@ -6,7 +6,11 @@ import { Command, Instruction, Instructions } from "../src/dsl/grammar.ts";
 it.effect("accepts only the supported commands", () =>
     Effect.gen(function* () {
         const decode = Schema.decodeUnknownEffect(Command);
-        for (const command of ["project", "status", "expect"]) {
+        for (const command of [
+            Instructions.Project.fields.command.literal,
+            Instructions.Status.fields.command.literal,
+            Instructions.Expect.fields.command.literal,
+        ]) {
             assert.strictEqual(yield* decode(command), command);
         }
         yield* decode("other").pipe(Effect.flip);

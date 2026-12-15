@@ -13,9 +13,6 @@ export const Line = Schema.Struct({
 });
 export type Line = typeof Line.Type;
 
-export const Command = Schema.Literals(["project", "status", "expect"]);
-export type Command = typeof Command.Type;
-
 const ExpectedStatus = Schema.NonEmptyString.check(
     Schema.makeFilter((status) => !status.includes("->"), {
         message: "Expected status cannot contain another ->",
@@ -46,6 +43,13 @@ export const Instructions = {
         }),
     }),
 };
+
+export const Command = Schema.Literals([
+    Instructions.Project.fields.command.literal,
+    Instructions.Status.fields.command.literal,
+    Instructions.Expect.fields.command.literal,
+]);
+export type Command = typeof Command.Type;
 
 export const Instruction = Schema.Union([
     Instructions.Project,

@@ -29,3 +29,15 @@ it.effect("preserves the specific invalid-arguments message", () =>
         assert.ok(Schema.isSchemaError(error.cause));
     }),
 );
+
+it.effect("locates the first failure through nested schema issues", () =>
+    Effect.gen(function* () {
+        const error = yield* parseDSL(
+            "project mits11\n\nunknown x\nexpect active -> done,",
+        ).pipe(Effect.flip);
+        assert.ok(error instanceof ParseError);
+        assert.strictEqual(error.line, 3);
+        assert.ok(error.message.includes('Unknown command "unknown"'));
+        assert.ok(Schema.isSchemaError(error.cause));
+    }),
+);

@@ -111,24 +111,47 @@ const decodeInstructions = Schema.decodeEffect(
     Schema.Array(InstructionFromLine),
 );
 
+const firstIssueIndex = (issue: SchemaIssue.Issue): number | undefined => {
+    switch (issue._tag) {
+        case "Pointer":
+            return typeof issue.path[0] === "number"
+                ? issue.path[0]
+                : firstIssueIndex(issue.issue);
+        case "Composite":
+        case "AnyOf":
+            for (const child of issue.issues) {
+                const index = firstIssueIndex(child);
+                if (index !== undefined) {
+                    return index;
+                }
+            }
+            return undefined;
+        case "Encoding":
+        case "Filter":
+            return firstIssueIndex(issue.issue);
+        default:
+            return undefined;
+    }
+};
+
 export const parseDSL = Effect.fn("parser.parseDSL")(function* (input: string) {
     const lines = yield* decodeLines(input);
     yield* Effect.log(lines);
     yield* Effect.annotateCurrentSpan({ lineCount: lines.length });
     return yield* decodeInstructions(lines).pipe(
-        Effect.mapError((cause) => {
-            const issue = cause.issue;
-            const first = issue._tag === "Composite" ? issue.issues[0] : issue;
-            const index = first._tag === "Pointer" ? first.path[0] : undefined;
-            const line =
-                typeof index === "number"
-                    ? (lines[index]?.number ?? 1)
-                    : (lines[0]?.number ?? 1);
-            return new ParseError({
-                line,
-                message: cause.message,
-                cause,
-            });
+        Effect.catch((error) => {
+            const index = firstIssueIndex(error.issue);
+            const line = index === undefined ? undefined : lines[index];
+            if (line === undefined) {
+                return Effect.die(error);
+            }
+            return Effect.fail(
+                new ParseError({
+                    line: line.number,
+                    message: error.message,
+                    cause: error,
+                }),
+            );
         }),
     );
 });

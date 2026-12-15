@@ -13,17 +13,12 @@ const program = Effect.gen(function* () {
     //     [azure.apis.prs(), jira.apis.tasks()],
     //     { concurrency: 2 },
     // );
-    const lines = yield* parse(`
+    const instructions = yield* parse(`
 project mits11
-
-status To Do, In Progress, In Review, Done
-    match s1 merged
-match s2 active
-
-
-match s3 abandoned
+expect completed -> done
+expect * -> todo
 `);
-    yield* Effect.log("Parsed lines", lines);
+    yield* Effect.log("Parsed instructions", instructions);
 }).pipe(
     Effect.catchTags({
         // ConfigError: () => Effect.fail("Config Error"),

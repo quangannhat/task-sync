@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { createAzureClient, groupPRsByStatus } from "./clients/azure.ts";
 import { createJiraClient, groupTasksByStatus } from "./clients/jira.ts";
-import { parse } from "./dsl/parser.ts";
+import { parseDSL } from "./dsl/parser.ts";
 
 const program = Effect.gen(function* () {
     // const [azure, jira] = yield* Effect.all(
@@ -13,7 +13,7 @@ const program = Effect.gen(function* () {
     //     [azure.apis.prs(), jira.apis.tasks()],
     //     { concurrency: 2 },
     // );
-    const instructions = yield* parse(`
+    const instructions = yield* parseDSL(`
 project mits11
 expect completed -> done
 expect * -> todo

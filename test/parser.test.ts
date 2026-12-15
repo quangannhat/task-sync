@@ -2,11 +2,11 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
 import { ParseError } from "../src/dsl/grammar.ts";
-import { parse, parseLine } from "../src/dsl/parser.ts";
+import { parseDSL, parseLine } from "../src/dsl/parser.ts";
 
 it.effect("parses each line into an instruction in order", () =>
     Effect.gen(function* () {
-        const instructions = yield* parse("project mits11\nstatus todo");
+        const instructions = yield* parseDSL("project mits11\nstatus todo");
         assert.deepStrictEqual(instructions, [
             { command: "project", arguments: { key: "mits11" } },
             { command: "status", arguments: { key: "todo" } },
@@ -16,9 +16,9 @@ it.effect("parses each line into an instruction in order", () =>
 
 it.effect("drops blank lines but reports the original line on failure", () =>
     Effect.gen(function* () {
-        const error = yield* parse("project mits11\n\n   \nunknown x\n").pipe(
-            Effect.flip,
-        );
+        const error = yield* parseDSL(
+            "project mits11\n\n   \nunknown x\n",
+        ).pipe(Effect.flip);
         assert.ok(error instanceof ParseError);
         assert.strictEqual(error.line, 4);
         assert.ok(error.cause);
@@ -27,7 +27,7 @@ it.effect("drops blank lines but reports the original line on failure", () =>
 
 it.effect("preserves schema errors for invalid arguments on later lines", () =>
     Effect.gen(function* () {
-        const error = yield* parse(
+        const error = yield* parseDSL(
             "project mits11\n\nexpect active -> done,\nstatus todo",
         ).pipe(Effect.flip);
         assert.ok(error instanceof ParseError);
@@ -38,7 +38,7 @@ it.effect("preserves schema errors for invalid arguments on later lines", () =>
 
 it.effect("trims lines and handles Windows line endings", () =>
     Effect.gen(function* () {
-        const instructions = yield* parse(
+        const instructions = yield* parseDSL(
             "  project mits11  \r\n  status todo  \r\n",
         );
         assert.deepStrictEqual(instructions, [
@@ -50,13 +50,13 @@ it.effect("trims lines and handles Windows line endings", () =>
 
 it.effect("returns no instructions for empty input", () =>
     Effect.gen(function* () {
-        assert.deepStrictEqual(yield* parse(""), []);
+        assert.deepStrictEqual(yield* parseDSL(""), []);
     }),
 );
 
 it.effect("parses the expectation example", () =>
     Effect.gen(function* () {
-        const instructions = yield* parse(`
+        const instructions = yield* parseDSL(`
 project mits11
 expect completed -> done
 expect * -> todo

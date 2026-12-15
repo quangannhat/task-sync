@@ -110,7 +110,7 @@ const decodeInstructions = Schema.decodeEffect(
     Schema.Array(InstructionFromLine),
 );
 
-export const parse = Effect.fn("Dsl.parse")(function* (input: string) {
+export const parseDSL = Effect.fn("parser.parseDSL")(function* (input: string) {
     const lines = yield* decodeLines(input);
     yield* Effect.log(lines);
     yield* Effect.annotateCurrentSpan({ lineCount: lines.length });

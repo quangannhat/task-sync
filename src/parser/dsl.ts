@@ -1,4 +1,5 @@
-import { Commands, type Command } from "./grammar.ts";
+import { Effect, Schema } from "effect";
+import { Command, Commands, Instruction } from "./grammar.ts";
 import { Parser } from "./index.ts";
 
 const instruction = <T>(command: Command, next: Parser.Parser<T>) =>
@@ -28,3 +29,26 @@ const expectArgs = Parser.gen(function* () {
 const project = instruction("project", Parser.untilNewLine);
 const status = instruction("status", Parser.untilNewLine);
 const expect = instruction("expect", expectArgs);
+
+const parsers = { project, status, expect };
+
+const decodeCommand = Schema.decodeUnknownEffect(Command);
+const decodeInstruction = Schema.decodeUnknownEffect(Instruction);
+
+const parseLine = (input: string) =>
+    Effect.gen(function* () {
+        const keyword = yield* Parser.run(Parser.untilWhiteSpace, input);
+        const command = yield* decodeCommand(keyword);
+        const parsed = yield* Parser.run(parsers[command], input);
+
+        return yield* decodeInstruction(parsed);
+    });
+
+export const parse = (input: string) =>
+    Effect.forEach(
+        input
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0),
+        parseLine,
+    );

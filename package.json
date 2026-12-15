@@ -1,0 +1,30 @@
+{
+    "type": "module",
+    "scripts": {
+        "typecheck": "effect-tsgo tsc -p tsconfig.json --noEmit",
+        "lint": "oxlint .",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "test": "vitest run",
+        "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
+        "debug": "sentry local run --session app --"
+    },
+    "dependencies": {
+        "@sentry/effect": "^11.25.0",
+        "azure-devops-node-api": "^17.0.2",
+        "effect": "^4.2.1",
+        "jira.js": "^6.4.0"
+    },
+    "devDependencies": {
+        "@cloudflare/oxlint-config": "^0.2.0",
+        "@effect/tsgo": "0.76.2",
+        "@effect/vitest": "^4.2.0",
+        "@types/node": "^24.0.0",
+        "oxlint": "^1.94.0",
+        "prettier": "^3.10.3",
+        "sentry": "^4.8.0",
+        "tsrs": "^7.1.0-rc.3",
+        "typescript": "7.0.2",
+        "vitest": "^5.1.2"
+    }
+}

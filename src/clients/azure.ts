@@ -1,0 +1,109 @@
+import * as AzureDevOps from "azure-devops-node-api";
+import type { IGitApi } from "azure-devops-node-api/GitApi";
+import { PullRequestStatus } from "azure-devops-node-api/interfaces/GitInterfaces";
+import type { GitPullRequest } from "azure-devops-node-api/interfaces/GitInterfaces";
+import * as Arr from "effect/Array";
+import { Context, Effect, Layer, Schema } from "effect";
+import { AzureConfig } from "../config";
+
+export class AzureClientError extends Schema.TaggedError<AzureClientError>()(
+    "AzureClientError",
+    { cause: Schema.Defect() },
+) {}
+
+export interface AzureClientService {
+    readonly client: AzureDevOps.WebApi;
+    readonly use: <A>(
+        run: (client: AzureDevOps.WebApi) => Promise<A>,
+    ) => Effect.Effect<A, AzureClientError>;
+    readonly apis: {
+        readonly activePRs: () => Effect.Effect<
+            Array<GitPullRequest>,
+            AzureClientError
+        >;
+    };
+}
+
+export const createAzureClient = Effect.fn("AzureClient.create")(function* () {
+    const config = yield* AzureConfig;
+
+    const client = new AzureDevOps.WebApi(
+        config.orgUrl,
+        AzureDevOps.getBearerHandler(config.accessToken),
+    );
+    const runWithClient = Effect.fn("AzureClient.use")(
+        <A>(run: (client: AzureDevOps.WebApi) => Promise<A>) =>
+            Effect.tryPromise({
+                try: () => run(client),
+                catch: (cause) => new AzureClientError({ cause }),
+            }),
+    );
+
+    const getRepo = Effect.fn("AzureClient.getRepo")((git: IGitApi) =>
+        Effect.tryPromise({
+            try: () => git.getRepository(config.repoName, config.projectName),
+            catch: (cause) => new AzureClientError({ cause }),
+        }),
+    );
+
+    const activePRs = Effect.fn("AzureClient.activePRs")(function* () {
+        const git = yield* runWithClient((client) => client.getGitApi());
+        const [repo, connection] = yield* Effect.all(
+            [getRepo(git), runWithClient((client) => client.connect())],
+            { concurrency: 2 },
+        );
+        const repoId = repo.id;
+        if (!repoId) {
+            return yield* new AzureClientError({
+                cause: new Error(`Repository ${config.repoName} has no ID`),
+            });
+        }
+
+        const creatorId = connection.authenticatedUser?.id;
+        if (!creatorId) {
+            return yield* new AzureClientError({
+                cause: new Error("Connection has no authenticated user ID"),
+            });
+        }
+
+        const pageSize = 100;
+        let results = Arr.empty<GitPullRequest>();
+        for (let skip = 0; ; skip += pageSize) {
+            const page = yield* runWithClient(() =>
+                git.getPullRequests(
+                    repoId,
+                    { status: PullRequestStatus.Active, creatorId },
+                    config.projectName,
+                    undefined,
+                    skip,
+                    pageSize,
+                ),
+            );
+            results = Arr.appendAll(results, page);
+            if (page.length < pageSize) {
+                return results.map((pr) => ({
+                    id: pr.pullRequestId,
+                    title: pr.title,
+                    status: pr.status,
+                }));
+            }
+        }
+    });
+
+    const apis = {
+        activePRs,
+    };
+
+    return {
+        client,
+        use: runWithClient,
+        apis,
+    };
+});
+
+export class AzureClient extends Context.Service<
+    AzureClient,
+    AzureClientService
+>()("task-sync-engine/AzureClient") {
+    static readonly layer = Layer.effect(AzureClient, createAzureClient());
+}
